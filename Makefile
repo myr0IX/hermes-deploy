@@ -1,10 +1,11 @@
-.PHONY: setup start stop restart ps logs shell update help
+.PHONY: setup start webapp stop restart ps logs shell update help
 
 help:
-	@echo "Première fois : setup → start"
+	@echo "Première fois : setup → start → webapp"
 	@echo ""
 	@echo "  setup    assistant interactif : crée data/, workspace/ et remplit .env"
 	@echo "  start    démarre le conteneur"
+	@echo "  webapp   règle la Webapp pour le relais HTTPS (après start)"
 	@echo "  stop     arrête le conteneur"
 	@echo "  restart  stop + start"
 	@echo "  ps       état du conteneur"
@@ -23,6 +24,18 @@ setup:
 
 start:
 	docker compose up -d
+
+# Webapp settings live in data/config.yaml, written by Hermes itself; the
+# values come from .env through the container's environment.
+webapp:
+	docker exec -u hermes hermes sh -c '\
+		: "$${WEBAPP_PUBLIC_URL:?lance make setup}" "$${WEBAPP_TRUSTED_PROXY:?lance make setup}" && \
+		hermes config set webapp.enabled true && \
+		hermes config set webapp.host 0.0.0.0 && \
+		hermes config set webapp.port 9120 && \
+		hermes config set webapp.public_url "$$WEBAPP_PUBLIC_URL" && \
+		hermes config set dashboard.trusted_proxies "[\"$$WEBAPP_TRUSTED_PROXY\"]"'
+	docker compose restart hermes
 
 stop:
 	docker compose down
