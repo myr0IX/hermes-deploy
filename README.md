@@ -44,7 +44,7 @@ L'image étant épinglée, `update` ne change pas de version tant que le tag n'e
 
 La passerelle sert la Webapp (Hermes Desktop dans le navigateur, qui remplace l'ancien dashboard) sur le port `9120` du conteneur. Aucun port n'est publié : un relais HTTPS tourne sur l'hôte, écoute sur une adresse privée (VPN) et vise `HERMES_IP:9120`. Il ne fait pas partie de ce repo.
 
-`make webapp` écrit dans `data/config.yaml` : `webapp.enabled`, `webapp.host 0.0.0.0` (obligatoire dans un conteneur), `webapp.port 9120`, `webapp.public_url` (l'adresse du relais) et `dashboard.trusted_proxies` (l'adresse d'où arrive le relais, la passerelle du sous-réseau). Après un changement de la section « Accès distant » : `make restart`, puis `make webapp`.
+`make webapp` écrit dans `data/config.yaml` : `webapp.enabled`, `webapp.host 0.0.0.0` (obligatoire dans un conteneur), `webapp.port 9120`, `webapp.public_url` (l'adresse du relais) et `dashboard.trusted_proxies` (l'adresse d'où arrive le relais, la passerelle du sous-réseau). Tout process de l'hôte qui joint `HERMES_IP:9120` arrive par cette même adresse et pourrait falsifier `X-Forwarded-For` : le pare-feu de l'hôte doit réserver ce port au seul compte du relais. Après un changement de la section « Accès distant » : `make restart`, puis `make webapp`.
 
 Dans l'app Hermes : **Réglages → Machines → Add connection → Remote machine**, l'adresse du relais, puis **Sign in** avec l'identifiant de la section Webapp. **Test** doit répondre « Reachable ». Les agents se créent ensuite avec le bouton **+** ; ils tournent tous dans ce conteneur, chacun avec sa passerelle supervisée.
 
