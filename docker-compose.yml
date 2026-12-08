@@ -1,6 +1,6 @@
 services:
   hermes:
-    image: nousresearch/hermes-agent:${HERMES_VERSION:-v2026.9.7}
+    image: nousresearch/hermes-agent:${HERMES_VERSION:-v1.0.0}
     container_name: hermes
     restart: unless-stopped
     # Le conteneur démarre root (s6-overlay), chown le volume, puis bascule sur
@@ -20,12 +20,12 @@ services:
     volumes:
       - ./data:/opt/data
       - ${WORKSPACE_PATH:-./workspace}:/workspace:rw
-    # 127.0.0.1 only: published ports bypass ufw (Docker's DNAT is evaluated
-    # before ufw's chains). Reach the dashboard over an SSH tunnel.
-    ports:
-      - "127.0.0.1:9119:9119"
-    environment:
-      - HERMES_DASHBOARD=1
+    # No published port: a published port bypasses ufw (Docker's DNAT is
+    # evaluated before ufw's chains). A relay on the host reaches the Webapp
+    # (9120) at HERMES_IP; `make webapp` points Hermes at that relay.
+    networks:
+      edge:
+        ipv4_address: ${HERMES_IP:?run make setup}
     env_file:
       - .env
     shm_size: 1g
@@ -45,3 +45,11 @@ services:
           # `pids_limit` au niveau du service entre en conflit avec ce bloc.
           pids: 512
     command: gateway run
+
+networks:
+  edge:
+    name: hermes_edge
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: ${HERMES_SUBNET:?run make setup}

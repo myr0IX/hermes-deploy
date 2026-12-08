@@ -1,10 +1,11 @@
-"""Interactive .env setup: model key, dashboard login, Telegram bot, workspace.
+"""Interactive .env setup: model key, Webapp login, Telegram bot, remote access, workspace.
 
 Runs inside the Hermes image (see `make setup`): python, httpx and qrcode ship with it.
 Nothing touches .env until every section is answered.
 """
 
 import getpass
+import ipaddress
 import os
 import secrets
 import sys
@@ -20,6 +21,7 @@ TELEGRAM_API_URL = "https://api.telegram.org/bot{token}/{method}"
 POLL_SECONDS = 30
 WAIT_SECONDS = 300
 MIN_PASSWORD_LENGTH = 12
+DEFAULT_SUBNET = "172.31.251.0/29"
 
 
 @dataclass(frozen=True)
@@ -155,9 +157,9 @@ def ask_password() -> str:
             return password
 
 
-def configure_dashboard(current: dict[str, str]) -> dict[str, str]:
+def configure_webapp(current: dict[str, str]) -> dict[str, str]:
     username = current.get("HERMES_DASHBOARD_BASIC_AUTH_USERNAME", "")
-    if not should_configure("Dashboard", bool(username and current.get("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD"))):
+    if not should_configure("Webapp", bool(username and current.get("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD"))):
         return {}
     return {
         "HERMES_DASHBOARD_BASIC_AUTH_USERNAME": ask("Identifiant", username or "admin"),
@@ -195,6 +197,8 @@ def configure_telegram(client: httpx.Client, current: dict[str, str]) -> dict[st
     done = bool(current.get("TELEGRAM_BOT_TOKEN") and current.get("TELEGRAM_ALLOWED_USERS"))
     if not should_configure("Telegram", done):
         return {}
+    if not done and input("Créer un bot Telegram maintenant ? [O/n] ").strip().lower() in ("n", "non"):
+        return {}
     print("1. Scanne ce QR code : il ouvre BotFather. Envoie /newbot et suis les étapes.\n")
     print_qr("https://t.me/BotFather")
     token, username = ask_bot_token(client)
@@ -213,6 +217,44 @@ def configure_telegram(client: httpx.Client, current: dict[str, str]) -> dict[st
         return {}
     print(f"✓ Bot @{username}, accès réservé à {owner.get('first_name', '')} ({owner['id']}).")
     return {"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_ALLOWED_USERS": str(owner["id"])}
+
+
+def ask_public_url(default: str) -> str:
+    while True:
+        url = ask("Adresse HTTPS du relais (ex. https://10.0.0.1:8443)", default)
+        if url.startswith("https://") and len(url) > len("https://"):
+            return url.rstrip("/")
+        print("L'adresse doit commencer par https://.")
+
+
+def ask_subnet(default: str) -> ipaddress.IPv4Network:
+    while True:
+        try:
+            subnet = ipaddress.IPv4Network(ask("Sous-réseau Docker dédié à Hermes", default))
+        except ValueError as error:
+            print(f"Sous-réseau invalide ({error}).")
+            continue
+        if subnet.is_private and 16 <= subnet.prefixlen <= 29:
+            return subnet
+        print("Il faut un sous-réseau privé, entre /16 et /29.")
+
+
+def configure_remote_access(current: dict[str, str]) -> dict[str, str]:
+    done = all(current.get(key) for key in ("WEBAPP_PUBLIC_URL", "HERMES_SUBNET", "HERMES_IP"))
+    if not should_configure("Accès distant", done):
+        return {}
+    print("L'app Hermes joint la Webapp par un relais HTTPS sur l'hôte (hors de ce repo).")
+    public_url = ask_public_url(current.get("WEBAPP_PUBLIC_URL", ""))
+    subnet = ask_subnet(current.get("HERMES_SUBNET") or DEFAULT_SUBNET)
+    # Docker gives the first host address to the bridge: the relay's packets come from it.
+    gateway, hermes_ip = list(subnet.hosts())[:2]
+    print(f"Hermes aura l'adresse {hermes_ip} ; le relais doit viser {hermes_ip}:9120.")
+    return {
+        "WEBAPP_PUBLIC_URL": public_url,
+        "HERMES_SUBNET": str(subnet),
+        "HERMES_IP": str(hermes_ip),
+        "WEBAPP_TRUSTED_PROXY": str(gateway),
+    }
 
 
 def configure_workspace(current: dict[str, str]) -> dict[str, str]:
@@ -237,12 +279,13 @@ def main() -> None:
         values = {
             **automatic_values(current),
             **configure_model(client, current),
-            **configure_dashboard(current),
+            **configure_webapp(current),
             **configure_telegram(client, current),
+            **configure_remote_access(current),
             **configure_workspace(current),
         }
     write_env(values)
-    print("\n✓ .env à jour. Lance make start (make restart si Hermes tourne déjà).")
+    print("\n✓ .env à jour. Lance make start puis make webapp (make restart si Hermes tourne déjà).")
 
 
 if __name__ == "__main__":
