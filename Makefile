@@ -16,11 +16,18 @@ help:
 # data/ et workspace/ sont créés ici pour rester la propriété de l'utilisateur
 # hôte, et pour que .env soit en place avant le premier `up`.
 # The wizard runs inside the Hermes image: python, httpx and qrcode ship with it.
+# Plain `docker run`, because Compose refuses to start before the wizard has
+# written HERMES_SUBNET and HERMES_IP. The documentation-range placeholders only
+# let Compose print the image name; no network or container is created. Once
+# `make start` has created hermes_edge, the wizard runs on it, like Hermes.
 setup:
 	@mkdir -p data workspace
 	@cp -n .env.example .env 2>/dev/null || true
-	@docker compose run --rm -u "$$(id -u):$$(id -g)" -v "$(CURDIR):/repo" \
-		--entrypoint /opt/hermes/.venv/bin/python hermes /repo/scripts/configure.py
+	@image=$$(HERMES_SUBNET=192.0.2.0/29 HERMES_IP=192.0.2.2 docker compose config --images) || exit 1; \
+		network=bridge; docker network inspect hermes_edge >/dev/null 2>&1 && network=hermes_edge; \
+		docker run --rm -it --network "$$network" -u "$$(id -u):$$(id -g)" --cap-drop ALL \
+		--security-opt no-new-privileges -v "$(CURDIR):/repo" \
+		--entrypoint /opt/hermes/.venv/bin/python "$$image" /repo/scripts/configure.py
 
 start:
 	docker compose up -d
