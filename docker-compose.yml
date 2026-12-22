@@ -25,9 +25,18 @@ services:
     # (9120) at HERMES_IP; `make webapp` points Hermes at that relay.
     networks:
       edge:
-        ipv4_address: ${HERMES_IP:?run make setup}
+        ipv4_address: ${HERMES_IP:-172.31.251.2}
+    # Optional overrides only. Model keys and bot tokens belong to each agent, in
+    # the Hermes app: agents other than `default` never read this environment.
     env_file:
-      - .env
+      - path: .env
+        required: false
+    environment:
+      HERMES_UID: ${HERMES_UID:-1000}
+      HERMES_GID: ${HERMES_GID:-1000}
+      WEBAPP_PUBLIC_URL: ${WEBAPP_PUBLIC_URL:-https://hermes.home.arpa:8744}
+      # First host address of HERMES_SUBNET: the relay's packets come from it.
+      WEBAPP_TRUSTED_PROXY: ${WEBAPP_TRUSTED_PROXY:-172.31.251.1}
     shm_size: 1g
     # s6 supervise plusieurs services : 10s (le défaut) peut couper court.
     stop_grace_period: 30s
@@ -52,4 +61,4 @@ networks:
     enable_ipv6: false
     ipam:
       config:
-        - subnet: ${HERMES_SUBNET:?run make setup}
+        - subnet: ${HERMES_SUBNET:-172.31.251.0/29}
