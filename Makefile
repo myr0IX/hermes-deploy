@@ -1,10 +1,10 @@
-.PHONY: setup start webapp stop restart ps logs shell update help
+.PHONY: start password webapp stop restart ps logs shell update help
 
 help:
-	@echo "Première fois : setup → start → webapp"
+	@echo "Première fois : start → password → webapp"
 	@echo ""
-	@echo "  setup    assistant interactif : crée data/, workspace/ et remplit .env"
-	@echo "  start    démarre le conteneur"
+	@echo "  start    crée data/ et workspace/, démarre le conteneur"
+	@echo "  password choisit le mot de passe de la Webapp (avant webapp)"
 	@echo "  webapp   règle la Webapp pour le relais HTTPS (après start)"
 	@echo "  stop     arrête le conteneur"
 	@echo "  restart  stop + start"
@@ -13,30 +13,19 @@ help:
 	@echo "  shell    shell dans le conteneur (utilisateur hermes)"
 	@echo "  update   git pull + pull de l'image + redémarrage"
 
-# data/ et workspace/ sont créés ici pour rester la propriété de l'utilisateur
-# hôte, et pour que .env soit en place avant le premier `up`.
-# The wizard runs inside the Hermes image: python, httpx and qrcode ship with it.
-# Plain `docker run`, because Compose refuses to start before the wizard has
-# written HERMES_SUBNET and HERMES_IP. The documentation-range placeholders only
-# let Compose print the image name; no network or container is created. Once
-# `make start` has created hermes_edge, the wizard runs on it, like Hermes.
-setup:
-	@mkdir -p data workspace
-	@cp -n .env.example .env 2>/dev/null || true
-	@image=$$(HERMES_SUBNET=192.0.2.0/29 HERMES_IP=192.0.2.2 docker compose config --images) || exit 1; \
-		network=bridge; docker network inspect hermes_edge >/dev/null 2>&1 && network=hermes_edge; \
-		docker run --rm -it --network "$$network" -u "$$(id -u):$$(id -g)" --cap-drop ALL \
-		--security-opt no-new-privileges -v "$(CURDIR):/repo" \
-		--entrypoint /opt/hermes/.venv/bin/python "$$image" /repo/scripts/configure.py
-
+# data/ et workspace/ sont créés ici pour rester la propriété de l'utilisateur hôte.
 start:
+	@mkdir -p data workspace
 	docker compose up -d
 
+# Hermes stores a hash in data/config.yaml; `make webapp` restarts it to apply.
+password:
+	docker exec -it -u hermes hermes hermes webapp password --username admin
+
 # Webapp settings live in data/config.yaml, written by Hermes itself; the
-# values come from .env through the container's environment.
+# values come from the container's environment (see docker-compose.yml).
 webapp:
 	docker exec -u hermes hermes sh -c '\
-		: "$${WEBAPP_PUBLIC_URL:?lance make setup}" "$${WEBAPP_TRUSTED_PROXY:?lance make setup}" && \
 		hermes config set webapp.enabled true && \
 		hermes config set webapp.host 0.0.0.0 && \
 		hermes config set webapp.port 9120 && \
